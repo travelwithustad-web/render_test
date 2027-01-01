@@ -1,0 +1,63 @@
+name: add-sound
+on:
+  push:
+    branches: ["claude/**"]
+    paths: [".github/workflows/add-sound.yml", "sound/**"]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  finish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install
+        run: |
+          for i in 1 2 3 4; do timeout -k 5 80 sudo apt-get update -qq && timeout -k 5 120 sudo apt-get install -y -qq ffmpeg >/dev/null && break; done
+          ffmpeg -version | head -1
+      - name: Wait for the picture
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for i in $(seq 100); do
+            n=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/53177327717/artifacts?per_page=50" --jq '[.artifacts[]|select(.name=="film-picture")]|length' || echo 0)
+            [ "$n" = 1 ] && exit 0; sleep 15
+          done; exit 1
+      - uses: actions/download-artifact@v4
+        with:
+          name: film-picture
+          run-id: 53177327717
+          github-token: ${{ github.token }}
+      - name: Join sound
+        run: |
+          ffmpeg -y -v error -i picture.mp4 -i sound/sound.m4a -map 0:v -map 1:a -c copy -movflags +faststart INVISIBLE-full.mp4
+          ls -l INVISIBLE-full.mp4
+      - uses: actions/upload-artifact@v4
+        with:
+          name: INVISIBLE-full
+          path: INVISIBLE-full.mp4
+          retention-days: 7
+          compression-level: 0
+  check:
+    needs: finish
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Install
+        run: |
+          for i in 1 2 3 4; do timeout -k 5 80 sudo apt-get update -qq && timeout -k 5 120 sudo apt-get install -y -qq ffmpeg >/dev/null && break; done
+          ffmpeg -version | head -1
+      - uses: actions/download-artifact@v4
+        with:
+          name: INVISIBLE-full
+      - name: Check
+        run: |
+          F=INVISIBLE-full.mp4
+          ffprobe -v error -count_packets -show_entries stream=codec_type,codec_name,nb_read_packets,width,height,r_frame_rate,sample_rate,channels,duration -of compact $F
+          ffmpeg -v error -i $F -frames:v 880 -an -f framemd5 - | grep -v '^#' | awk -F, '{gsub(/ /,""); print "FH " $3 " " $6}' &
+          ffmpeg -hide_banner -nostats -i $F -vn -af "silencedetect=n=-50dB:d=2,ebur128=framelog=quiet" -f null - 2>&1 | grep -E 'silence_|I:|LRA:|Peak' | sed 's/^/SND /' &
+          ffmpeg -hide_banner -nostats -xerror -i $F -an -vf "scale=320:-1,blackdetect=d=0.3,freezedetect=n=-60dB:d=5" -f null - > v.log 2>&1 && echo "VID full decode ok" || echo "VID DECODE ERROR"
+          grep -E 'black_start|freeze_(start|dur)|rror' v.log | sed 's/^/VID /'; wait
+          for i in $(seq 0 23); do ffmpeg -v error -ss $((i*38+15)) -i $F -frames:v 1 -vf scale=400:-1 c_$(printf %02d $i).png; done
+          ffmpeg -v error -i c_%02d.png -vf tile=6x4 -q:v 5 sheet.jpg; base64 -w 2000 sheet.jpg | sed 's/^/IMG /'
