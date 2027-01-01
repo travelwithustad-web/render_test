@@ -1,0 +1,60 @@
+name: render-30s-10-servers
+on:
+  push:
+    branches: ["claude/**"]
+    paths: [".github/workflows/render-10.yml", "ci/**"]
+permissions:
+  contents: read
+jobs:
+  draw:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        server: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.22.1
+      - name: Install
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null
+          npm ci
+      - name: Draw
+        run: node ci/split.js ${{ matrix.server }} 10
+      - uses: actions/upload-artifact@v4
+        with:
+          name: piece-${{ matrix.server }}
+          path: pieces
+          retention-days: 7
+  join:
+    needs: draw
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.22.1
+      - name: Install
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null
+          npm ci
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: piece-*
+          merge-multiple: true
+          path: pieces
+      - name: Join
+        run: |
+          node ci/split.js list > pieces/l.txt
+          ffmpeg -y -v error -f concat -safe 0 -i pieces/l.txt -c copy picture.mp4
+          ffprobe -v error -count_packets -show_entries stream=nb_read_packets,duration -of default=nw=1 picture.mp4
+          ffmpeg -v error -i picture.mp4 -f md5 -
+      - uses: actions/upload-artifact@v4
+        with:
+          name: picture-10-servers
+          path: picture.mp4
+          retention-days: 7
