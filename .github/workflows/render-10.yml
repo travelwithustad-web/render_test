@@ -1,8 +1,6 @@
 name: render-30s-10-servers
 on:
-  push:
-    branches: ["claude/**"]
-    paths: [".github/workflows/render-10.yml", "ci/**"]
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:

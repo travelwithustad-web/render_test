@@ -1,0 +1,78 @@
+name: full-film-10-servers
+on:
+  push:
+    branches: ["claude/**"]
+    paths: [".github/workflows/full-film.yml", "full/**"]
+permissions:
+  contents: read
+jobs:
+  draw:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        server: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.22.1
+      - name: Install
+        working-directory: full
+        run: |
+          for i in 1 2 3 4; do timeout -k 5 80 sudo apt-get update -qq && timeout -k 5 120 sudo apt-get install -y -qq ffmpeg >/dev/null && break; echo "try $i failed"; done
+          for i in 1 2 3; do timeout 90 npm ci && break; done
+          ffmpeg -version | head -1 && test -d node_modules/@napi-rs/canvas
+      - name: Draw
+        working-directory: full
+        env:
+          SHARD: ${{ matrix.server }}/10
+          WORKERS: 2
+        run: node engine/render.js film video
+      - uses: actions/upload-artifact@v4
+        with:
+          name: film-piece-${{ matrix.server }}
+          path: |
+            full/film/out/cache/*.mp4
+            !full/film/out/cache/*.tmp.mp4
+          retention-days: 7
+          compression-level: 0
+          if-no-files-found: error
+  join:
+    needs: draw
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.22.1
+      - name: Install
+        working-directory: full
+        run: |
+          for i in 1 2 3 4; do timeout -k 5 80 sudo apt-get update -qq && timeout -k 5 120 sudo apt-get install -y -qq ffmpeg >/dev/null && break; echo "try $i failed"; done
+          for i in 1 2 3; do timeout 90 npm ci && break; done
+          ffmpeg -version | head -1 && test -d node_modules/@napi-rs/canvas
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: film-piece-*
+          merge-multiple: true
+          path: full/film/out/cache
+      - name: Join
+        working-directory: full
+        run: |
+          ls film/out/cache | wc -l
+          node engine/render.js film video | tee join.log
+          grep -q ' 0 to render' join.log
+      - name: Check
+        working-directory: full
+        run: |
+          ffprobe -v error -count_packets -show_entries stream=nb_read_packets,width,height,r_frame_rate,duration -of default=nw=1 film/out/picture.mp4
+          ls -l film/out/picture.mp4
+      - uses: actions/upload-artifact@v4
+        with:
+          name: film-picture
+          path: full/film/out/picture.mp4
+          retention-days: 7
+          compression-level: 0

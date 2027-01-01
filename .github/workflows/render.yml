@@ -1,8 +1,6 @@
 name: render-30s
 on:
-  push:
-    branches: ["claude/**"]
-    paths: ["engine/**", "film/**", "library/**", "assets/**", "package*.json"]
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
