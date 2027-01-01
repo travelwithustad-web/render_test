@@ -1,0 +1,37 @@
+name: render-30s
+on:
+  push:
+    branches: ["claude/**"]
+permissions:
+  contents: read
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        workers: [2, 4]
+    env:
+      WORKERS: ${{ matrix.workers }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.22.1
+      - name: Install
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null
+          npm ci
+          ffmpeg -version | head -1; node -v; nproc; lscpu | grep 'Model name'
+      - name: Render
+        run: time node engine/render.js film video
+      - name: Result
+        run: |
+          ffprobe -v error -count_frames -show_entries stream=nb_read_frames,width,height,r_frame_rate,duration -of default=nw=1 film/out/picture.mp4
+          ls -l film/out/picture.mp4; ffmpeg -v error -i film/out/picture.mp4 -f md5 -
+      - uses: actions/upload-artifact@v4
+        with:
+          name: picture-${{ matrix.workers }}-workers
+          path: film/out/picture.mp4
+          retention-days: 7
