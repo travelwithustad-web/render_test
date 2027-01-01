@@ -1,0 +1,16 @@
+name: server-check
+on:
+  push:
+    branches: ["claude/**"]
+    paths: [".github/workflows/check.yml"]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Server specs
+        run: |
+          nproc; lscpu | grep -E 'Model name|MHz|L3'; free -h; df -h /
+          node -v; python3 -V; google-chrome --version || true; ffmpeg -version | head -1 || echo "no ffmpeg"
